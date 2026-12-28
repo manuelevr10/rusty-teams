@@ -100,7 +100,18 @@ struct Arguments {
 
 fn parse_arguments(input: impl IntoIterator<Item = String>) -> Result<Arguments, String> {
     let mut arguments = Arguments::default();
-    let mut input = input.into_iter();
+    let mut input = input.into_iter().peekable();
+    // Started by Windows for an `msteams:` link: read that link and nothing else.
+    if input
+        .peek()
+        .is_some_and(|first| first == app_base::start_flags::PROTOCOL_LINK_FLAG)
+    {
+        arguments.remote_command = input
+            .nth(1)
+            .and_then(|link| teams_core::meeting_link_from_protocol(&link))
+            .map(RemoteCommand::MeetingLink);
+        return Ok(arguments);
+    }
     while let Some(flag) = input.next() {
         if let Some(name) = flag
             .strip_prefix(store::account::ACCOUNT_FLAG)

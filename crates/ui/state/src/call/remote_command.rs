@@ -26,6 +26,7 @@ const ECHO_COMMAND: &str = "echo";
 const HOLD_COMMAND: &str = "hold";
 const RESUME_COMMAND: &str = "resume";
 const OPEN_LINK_COMMAND: &str = "open-link ";
+const MEETING_LINK_COMMAND: &str = "meeting-link ";
 /// How long a message link waits for its conversation to sync before it is dropped.
 const LINK_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 const DEFAULT_DEVICE: &str = "default";
@@ -47,6 +48,8 @@ pub enum RemoteCommand {
     Hold(bool),
     /// A Teams message link to open at that message (`--open-link` of a second process).
     OpenLink(String),
+    /// A meeting link clicked outside the app: opens the screen before joining.
+    MeetingLink(String),
 }
 
 impl RemoteCommand {
@@ -68,6 +71,7 @@ impl RemoteCommand {
             RemoteCommand::Hold(true) => HOLD_COMMAND.to_owned(),
             RemoteCommand::Hold(false) => RESUME_COMMAND.to_owned(),
             RemoteCommand::OpenLink(link) => format!("{OPEN_LINK_COMMAND}{link}"),
+            RemoteCommand::MeetingLink(link) => format!("{MEETING_LINK_COMMAND}{link}"),
         }
     }
 
@@ -92,6 +96,9 @@ impl RemoteCommand {
         }
         if let Some(link) = text.strip_prefix(OPEN_LINK_COMMAND).map(str::trim) {
             return (!link.is_empty()).then(|| RemoteCommand::OpenLink(link.to_owned()));
+        }
+        if let Some(link) = text.strip_prefix(MEETING_LINK_COMMAND).map(str::trim) {
+            return (!link.is_empty()).then(|| RemoteCommand::MeetingLink(link.to_owned()));
         }
         if let Some(path) = text.strip_prefix(STATS_COMMAND).map(str::trim) {
             return (!path.is_empty()).then(|| RemoteCommand::Stats(path.to_owned()));
@@ -156,11 +163,42 @@ impl AppState {
             Some(RemoteCommand::EchoCall) => self.start_test_call(cx),
             Some(RemoteCommand::Hold(hold)) => self.send_call_command(CallCommand::Hold(hold)),
             Some(RemoteCommand::OpenLink(link)) => self.open_message_link(&link, cx),
+            Some(RemoteCommand::MeetingLink(link)) => self.open_meeting_link_when_ready(link, cx),
             Some(RemoteCommand::Stats(path)) => {
                 write_stats(std::path::Path::new(&path), &self.call_stats().to_string());
             }
             None => {}
         }
+    }
+
+    /// Shows the screen before joining for `link`. A link that started the app arrives before
+    /// calls are ready; it waits for them, at most `LINK_WAIT`.
+    pub fn open_meeting_link_when_ready(&mut self, link: String, cx: &mut Context<Self>) {
+        if self.call_launcher.is_some() || self.mode.demo {
+            self.join_meeting_link(&link, cx);
+            return;
+        }
+        let since = Instant::now();
+        self.pending_meeting = Some((link, since));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(LINK_WAIT).await;
+            this.update(cx, |state, cx| {
+                if state
+                    .pending_meeting
+                    .as_ref()
+                    .is_some_and(|pending| pending.1 == since)
+                {
+                    state.pending_meeting = None;
+                    state.raise_notice(
+                        app_base::ui_locale::tr("calls.notice.not_connected"),
+                        None,
+                        cx,
+                    );
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Opens the chat or channel of a Teams message link at that message. A conversation the sidebar does

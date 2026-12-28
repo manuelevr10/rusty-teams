@@ -9,6 +9,9 @@ pub const HANG_UP_FLAG: &str = "--hang-up";
 pub const ADMIT_ALL_FLAG: &str = "--admit-all";
 pub const UNMUTE_FLAG: &str = "--unmute";
 pub const CALL_FLAG: &str = "--call";
+/// How Windows starts the app for an `msteams:` link. The link comes from outside, so a process
+/// started this way reads nothing but the one argument after the flag, and hands none on.
+pub const PROTOCOL_LINK_FLAG: &str = "--protocol-link";
 
 const ONE_SHOT_WITH_VALUE: [&str; 9] = [
     "--query",
@@ -37,7 +40,10 @@ const RETAINED_WITH_VALUE: [&str; 2] = [store::account::ACCOUNT_FLAG, "--demo-sy
 /// `current` without its one-shot flags.
 pub fn restart_arguments(current: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
     let mut arguments = Vec::new();
-    let mut current = current.into_iter();
+    let mut current = current.into_iter().peekable();
+    if current.peek().is_some_and(|first| first == PROTOCOL_LINK_FLAG) {
+        return arguments;
+    }
     while let Some(argument) = current.next() {
         if ONE_SHOT_WITH_VALUE.iter().any(|flag| argument == *flag) {
             current.next();
@@ -70,7 +76,10 @@ pub fn context_switch_arguments(
     drop_database: bool,
 ) -> Vec<OsString> {
     let mut arguments = Vec::new();
-    let mut current = current.into_iter();
+    let mut current = current.into_iter().peekable();
+    if current.peek().is_some_and(|first| first == PROTOCOL_LINK_FLAG) {
+        return arguments;
+    }
     while let Some(argument) = current.next() {
         if ONE_SHOT_WITH_VALUE.iter().any(|flag| argument == *flag) {
             current.next();

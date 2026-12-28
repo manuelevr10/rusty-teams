@@ -141,6 +141,30 @@ pub fn parse_meeting_link(text: &str) -> Option<MeetingLink> {
     }
 }
 
+/// The https meeting link behind an `msteams:` or `ms-teams:` link that a browser hands to the
+/// app. Meeting links of the known Teams hosts only; anything else is `None`.
+pub fn meeting_link_from_protocol(link: &str) -> Option<String> {
+    let link = link.trim();
+    if link
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '"')
+    {
+        return None;
+    }
+    let (scheme, rest) = link.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("msteams") && !scheme.eq_ignore_ascii_case("ms-teams") {
+        return None;
+    }
+    let path = rest.trim_start_matches('/');
+    let path = path.strip_prefix("_#/").unwrap_or(path);
+    let https = if path.starts_with("l/") || path.starts_with("meet/") {
+        format!("https://{WORK_DOMAIN}/{path}")
+    } else {
+        format!("https://{path}")
+    };
+    parse_meeting_link(&https).map(|_| https)
+}
+
 pub fn find_meeting_link(text: &str) -> Option<(String, MeetingLink)> {
     URL_PATTERN.find_iter(text).find_map(|candidate| {
         let url = candidate
@@ -217,6 +241,42 @@ mod tests {
             "onlineMeetingInfo": info,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_protocol_link_becomes_the_https_meeting_link() {
+        let path = JOIN_LINK.strip_prefix("https://teams.microsoft.com").unwrap();
+        for link in [
+            format!("msteams:{path}"),
+            format!("ms-teams:{path}"),
+            format!("MSTeams:/_#{path}"),
+            format!("msteams://teams.microsoft.com{path}"),
+        ] {
+            assert_eq!(
+                meeting_link_from_protocol(&link).as_deref(),
+                Some(JOIN_LINK),
+                "{link}"
+            );
+        }
+        assert_eq!(
+            meeting_link_from_protocol("msteams:/meet/2345?p=abc").as_deref(),
+            Some("https://teams.microsoft.com/meet/2345?p=abc")
+        );
+    }
+
+    #[test]
+    fn a_protocol_link_that_is_not_a_meeting_is_refused() {
+        for link in [
+            "msteams:/l/chat/0/0",
+            "msteams://example.com/l/meetup-join/x",
+            "msteams:/meet/1 --endpoint http://example.com",
+            "msteams:/meet/1\"",
+            "https://teams.microsoft.com/meet/1",
+            "--endpoint",
+            "",
+        ] {
+            assert_eq!(meeting_link_from_protocol(link), None, "{link}");
+        }
     }
 
     #[test]

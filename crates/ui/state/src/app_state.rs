@@ -288,6 +288,8 @@ pub struct AppState {
     pub pending_jump: Option<MessageJump>,
     /// A message link waiting until a sync brings its conversation into the sidebar.
     pub pending_link: Option<crate::call::remote_command::PendingLink>,
+    /// A meeting link waiting until calls are ready, with the time it arrived.
+    pub pending_meeting: Option<(String, std::time::Instant)>,
     pub cards: CardState,
     pub task_dialog: Option<TaskDialogState>,
     pub bot_apps: HashMap<String, Vec<ChatApp>>,
@@ -602,6 +604,7 @@ impl AppState {
             call_elsewhere: false,
             pending_jump: None,
             pending_link: None,
+            pending_meeting: None,
             cards: CardState::default(),
             task_dialog: None,
             bot_apps: HashMap::new(),
@@ -2610,6 +2613,9 @@ impl AppState {
                 launcher.set_default_camera(self.call_camera.clone());
                 launcher.set_default_mic(self.call_mic);
                 self.call_launcher = Some(launcher);
+                if let Some((link, _)) = self.pending_meeting.take() {
+                    self.join_meeting_link(&link, cx);
+                }
                 if self.preview_backgrounds_pending {
                     self.prepare_preview_backgrounds(cx);
                 }
