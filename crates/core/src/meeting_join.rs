@@ -14,6 +14,7 @@ const MEETING_HOSTS: [&str; 3] = [
 ];
 const WORK_DOMAIN: &str = "teams.microsoft.com";
 const LIVE_DOMAIN: &str = "teams.live.com";
+const PROTOCOL_SCHEMES: [&str; 3] = ["msteams", "ms-teams", "web+msteams"];
 const MEETUP_SEGMENT: &str = "meetup-join";
 const MEET_SEGMENT: &str = "meet";
 const THREAD_PREFIX: &str = "19:";
@@ -152,7 +153,11 @@ pub fn meeting_link_from_protocol(link: &str) -> Option<String> {
         return None;
     }
     let (scheme, rest) = link.split_once(':')?;
-    if !scheme.eq_ignore_ascii_case("msteams") && !scheme.eq_ignore_ascii_case("ms-teams") {
+    // `web+msteams:` is what the button of the web launcher opens.
+    if !PROTOCOL_SCHEMES
+        .iter()
+        .any(|known| scheme.eq_ignore_ascii_case(known))
+    {
         return None;
     }
     let path = rest.trim_start_matches('/');
@@ -249,6 +254,7 @@ mod tests {
         for link in [
             format!("msteams:{path}"),
             format!("ms-teams:{path}"),
+            format!("web+msteams:{path}"),
             format!("MSTeams:/_#{path}"),
             format!("msteams://teams.microsoft.com{path}"),
         ] {
